@@ -5,7 +5,6 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.os.Build;
 import android.view.Display;
-import android.view.Surface;
 
 public final class DisplayModeHelper {
   private DisplayModeHelper() {}
@@ -15,7 +14,9 @@ public final class DisplayModeHelper {
   }
   public static int preferredDisplayModeId(Activity activity) {
     if (Build.VERSION.SDK_INT < 23) return 0;
-    Display display = activity.getDisplay();
+    Display display = Build.VERSION.SDK_INT >= 30 ? activity.getDisplay()
+        : activity.getWindowManager().getDefaultDisplay();
+    if (display == null) return 0;
     Display.Mode best = display.getMode();
     for (Display.Mode mode : display.getSupportedModes()) {
       if (mode.getRefreshRate() >= 59.0f && mode.getRefreshRate() < best.getRefreshRate()) best = mode;
@@ -23,6 +24,9 @@ public final class DisplayModeHelper {
     return best.getModeId();
   }
   public static void request60Hz(Activity activity) {
-    if (Build.VERSION.SDK_INT >= 30) activity.getWindow().getDecorView().setFrameRate(60.0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+    Window window = activity.getWindow();
+    WindowManager.LayoutParams params = window.getAttributes();
+    params.preferredRefreshRate = 60.0f;
+    window.setAttributes(params);
   }
 }

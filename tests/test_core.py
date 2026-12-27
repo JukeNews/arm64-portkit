@@ -135,6 +135,6 @@ class CoreTests(unittest.TestCase):
     def test_cli_error_json_and_version(self):
         from arm64_portkit.cli import main as cli_main
         rc = cli_main(["hygiene", "nonexistent_dir_12345"])
-        self.assertEqual(rc, 0)
+        self.assertEqual(rc, 1)
         rc_err = cli_main(["donor-check", "missing_policy.json", "missing.zip"])
         self.assertEqual(rc_err, 2)

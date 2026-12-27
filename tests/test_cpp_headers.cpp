@@ -1,3 +1,4 @@
+#include "../modules/04_gles3_host_guards/include/color_copy_guard.hpp"
 #include "../modules/02_arm64_recomp_rt/include/abi_mask.hpp"
 #include "../modules/02_arm64_recomp_rt/include/exclusive_monitor.hpp"
 #include "../modules/04_gles3_host_guards/include/color_copy_guard.hpp"
@@ -28,6 +29,15 @@ int main() {
   tracker.remember(1, 2, 3);
   assert(tracker.size(1, 2) == 3);
   assert(portkit::gles_guard::ToGlBool(true) == 1);
+  int restores = 0;
+  try {
+    portkit::gles_guard::copy_isolated({}, [] {}, [&] { ++restores; },
+        [](auto...) {}, [](auto...) { throw 42; });
+    assert(false);
+  } catch (int code) {
+    assert(code == 42);
+  }
+  assert(restores == 1);
   return 0;
 }
 

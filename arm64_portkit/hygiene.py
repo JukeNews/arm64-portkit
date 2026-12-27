@@ -15,7 +15,10 @@ MAX_TEXT_BYTES = 10 * 1024 * 1024
 def scan_tree(root: Path, max_text_bytes: int = MAX_TEXT_BYTES) -> dict:
     violations: list[str] = []
     folded: set[str] = set()
-    for dirpath, dirnames, filenames in os.walk(root):
+    def report_error(error: OSError) -> None:
+        violations.append(f"unreadable:{error.filename or root}")
+
+    for dirpath, dirnames, filenames in os.walk(root, onerror=report_error):
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
         for d in list(dirnames):
             dp = Path(dirpath) / d
@@ -37,7 +40,10 @@ def scan_tree(root: Path, max_text_bytes: int = MAX_TEXT_BYTES) -> dict:
                 if path.stat().st_size > max_text_bytes:
                     continue
                 text = path.read_text(encoding="utf-8")
-            except (UnicodeDecodeError, OSError):
+            except OSError as error:
+                report_error(error)
+                continue
+            except UnicodeDecodeError:
                 continue
             for term in FORBIDDEN_TERMS:
                 if term in text:
