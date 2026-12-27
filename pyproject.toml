@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "arm64-portkit"
-version = "0.1.0"
+version = "0.1.1"
 description = "Game-agnostic clean-room ARM64 Android porting and verification toolkit"
 requires-python = ">=3.10"
 license = "LicenseRef-MITNC-1.0"
@@ -13,6 +13,8 @@ dependencies = []
 
 [project.scripts]
 portkit = "arm64_portkit.cli:main"
+
+portkit-update = "arm64_portkit.update_check:main"
 
 [tool.setuptools.packages.find]
 include = ["arm64_portkit*"]

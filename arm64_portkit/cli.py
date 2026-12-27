@@ -22,7 +22,7 @@ def _get_version() -> str:
     try:
         return pkg_version("arm64-portkit")
     except PackageNotFoundError:
-        return "0.1.0"
+        return "0.1.1"
 
 
 def main(argv: list[str] | None = None) -> int:
