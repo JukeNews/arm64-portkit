@@ -134,6 +134,22 @@ def dll_worker(d,kind,expected):
    need(lib.blood_last_trap_code()==0 and got==want,"actual DLL mismatch or trap")
  finally:lib.blood_thread_leave()
  print(json.dumps({"native_dll_cases":len(calls),"trap_checked_every_call":True,"actual_caller_dll_abi":abi["route"],"caller_sha256":abi["caller_sha256"],"dll_sha256":abi["dll_sha256"]},sort_keys=True))
+def make_runtime_dirs(project, runtime):
+ project=project.resolve();runtime=runtime.resolve()
+ need(not runtime.is_relative_to(project),"runtime state must be outside source")
+ runtime.mkdir()
+ for sub in ("home","app","cache","tmp"):(runtime/sub).mkdir()
+ return runtime
+def check_runtime_layout(parent):
+ # Regression: reject an equal or nested state path before creating anything in source.
+ parent.mkdir();src=parent/"project";src.mkdir();marker=src/"sentinel";marker.write_bytes(b"unchanged")
+ for bad in (src,src/"bad-cache",src/"missing"/"bad-cache"):
+  try:make_runtime_dirs(src,bad)
+  except RuntimeError as exc:need(str(exc)=="runtime state must be outside source","wrong rejection")
+  else:raise RuntimeError("accepted runtime state in checkout")
+ runtime=make_runtime_dirs(src,parent/"runtime")
+ need({p.name for p in runtime.iterdir()}=={"home","app","cache","tmp"},"incomplete runtime state")
+ need(list(src.iterdir())==[marker] and marker.read_bytes()==b"unchanged","source tree mutated")
 def one(project,toolroot,work,native):
  d=work/(project.parent.name.replace(" ","_")+"-source")
  kind,suites,count,pins=source_copy(project,d)
@@ -144,11 +160,12 @@ def one(project,toolroot,work,native):
  if not native:return result
  host=native_x64()
  env,clang=msvc_environment(work)
- for sub in ("home","app","cache","tmp"):
-  (d/sub).mkdir()
- env.update({"HOME":str(d/"home"),"USERPROFILE":str(d/"home"),"LOCALAPPDATA":str(d/"app"),"APPDATA":str(d/"app"),
-             "TEMP":str(d/"tmp"),"TMP":str(d/"tmp"),"BLOOD_CACHE_DIR":str(d/"cache"),
-             "BLOOD_HOME":str(d/"home"),"BLOOD_OFFLINE":"1","BLOOD_CPU":"x86-64",
+ # Blood refuses to place a compiler cache inside its project. Keep all
+ # process-local state beside the source, also on Windows with short TEMP paths.
+ runtime=make_runtime_dirs(d,work/"runtime")
+ env.update({"HOME":str(runtime/"home"),"USERPROFILE":str(runtime/"home"),"LOCALAPPDATA":str(runtime/"app"),"APPDATA":str(runtime/"app"),
+             "TEMP":str(runtime/"tmp"),"TMP":str(runtime/"tmp"),"BLOOD_CACHE_DIR":str(runtime/"cache"),
+             "BLOOD_HOME":str(runtime/"home"),"BLOOD_OFFLINE":"1","BLOOD_CPU":"x86-64",
              "BLOOD_STD_STORE":str(toolroot/"share/blood/std-store")})
  tool=toolroot/"bin/blood.exe"
  version,compiler_observation=observed(tool,["--version"],d,env)
@@ -196,7 +213,7 @@ def main():
  if args.native:native_x64() # fail before staging any PE on a non-Windows host
  need(not args.receipt.exists(),"receipt exists")
  with tempfile.TemporaryDirectory(prefix="blood-win-gate-") as temp:
-  w=Path(temp);r=stage(args.archive.resolve(),w/"toolchain",VERSION)
+  w=Path(temp);check_runtime_layout(w/"layout-check");r=stage(args.archive.resolve(),w/"toolchain",VERSION)
   results=[]
   for i,project in enumerate(args.project):
    need(not project.is_symlink(),"linked project root")
