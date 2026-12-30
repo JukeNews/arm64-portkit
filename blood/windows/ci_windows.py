@@ -224,8 +224,14 @@ def one(project,toolroot,work,native,consumer=False):
   inc=project.parent/"modules/02_arm64_recomp_rt/include";probe=project/"portkit_consumer.cpp"
   need(inc.is_dir() and probe.is_file(),"complete checkout with portkit C++17 headers required")
   hostexe=d/"cpp17-consumer.exe"
-  run([compiler,"/nologo","/std:c++17","/EHsc","/permissive-","/W4","/WX","/I"+str(inc),"/I"+str(d),probe,"/Fe:"+str(hostexe)],d,env)
-  text,obs=observed(hostexe,[str(dll)],d,env)
+  run([compiler,"/nologo","/std:c++17","/MD","/EHsc","/permissive-","/W4","/WX","/I"+str(inc),"/I"+str(d),probe,"/Fe:"+str(hostexe)],d,env)
+  obs,out,err=run_observed(hostexe,[str(dll)],d,env,X64,X64,timeout=180)
+  need(obs["actual_image_matches"] and obs["process_executed"] and obs["architecture"]["route"]=="windows-x64-native-host","C++ host image/architecture guard failed")
+  if obs["rc"]!=0:
+   message=err.decode("utf-8",errors="replace").strip()
+   known=re.fullmatch(r"consumer failed: (?:open failed(?: win32=\d+)?|missing public symbol|registration failed|C\+\+/Blood register mismatch or trap|incomplete consumer test)",message)
+   raise RuntimeError("C++ host exited %d: %s"%(obs["rc"],message if known else "unclassified host error"))
+  text=out.decode("utf-8",errors="strict").strip()
   need(text=="C++17 consumer: 21450 checked register calls","compiled C++17 consumer did not pass")
   result.update({"cpp17_reference_calls":21450,"cpp17_consumer_process":obs})
  need(all(sha_file(d/n)==v and sha_file(project/n)==v for n,v in pins.items()),"source bytes changed")

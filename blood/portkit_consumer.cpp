@@ -21,7 +21,9 @@ struct Library {
 #ifdef _WIN32
   HMODULE lib;
   explicit Library(const std::filesystem::path& path)
-    : lib(LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32)) {}
+    : lib(LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32)) {
+      if(!lib)throw std::runtime_error("open failed win32="+std::to_string(GetLastError()));
+    }
   ~Library(){if(lib)FreeLibrary(lib);}
   template<class F> F get(const char* name) const {
     auto symbol=GetProcAddress(lib,name);if(!symbol)throw std::runtime_error("missing public symbol");
