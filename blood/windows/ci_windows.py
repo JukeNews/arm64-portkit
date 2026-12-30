@@ -3,6 +3,8 @@
 from __future__ import annotations
 import argparse, ctypes, hashlib, json, os, re, shutil, struct, subprocess, sys, tempfile
 from pathlib import Path
+from contextlib import contextmanager
+import time
 from stage_archive import PINS, stage, sha_file
 from pe_probe import X64, inspect, query_process, classify, inprocess_pair
 from win_observe import run_observed
@@ -243,6 +245,23 @@ def one(project,toolroot,work,native,consumer=False):
                 "exe_pe":exe_pe,"exe_stdout":smoke,"dll_pe":dll_pe,"ffi_header_sha256":sha_file(header),
                 "dll_proof":proof})
  return result
+@contextmanager
+def owned_job_directory():
+ # A defunct compiler helper can still be closing a temp file on Windows.
+ # Retry only transient sharing/emptiness errors, on the new directory we own.
+ # Never ignore a permanent error and never accept an incomplete cleanup.
+ folder=tempfile.TemporaryDirectory(prefix="blood-win-gate-",delete=False)
+ try:yield folder.name
+ finally:
+  for delay in (0,.05,.1,.2,.4,.8,1.6,2.0):
+   if delay:time.sleep(delay)
+   try:folder.cleanup()
+   except OSError as exc:
+    if getattr(exc,"winerror",None) not in (32,145):raise
+    if delay==2.0:raise
+   else:break
+  need(not Path(folder.name).exists(),"temporary gate directory not removed")
+
 def main():
  if len(sys.argv)>1 and sys.argv[1]=="--dll-worker":
   need(len(sys.argv)==5,"invalid internal DLL worker args")
@@ -259,7 +278,7 @@ def main():
  need(not args.cpp_consumer or args.native,"--cpp-consumer requires --native")
  if args.native:native_x64() # fail before staging any PE on a non-Windows host
  need(not args.receipt.exists(),"receipt exists")
- with tempfile.TemporaryDirectory(prefix="blood-win-gate-") as temp:
+ with owned_job_directory() as temp:
   w=Path(temp);check_runtime_layout(w/"layout-check");r=stage(args.archive.resolve(),w/"toolchain",VERSION)
   results=[]
   for i,project in enumerate(args.project):

@@ -45,7 +45,13 @@ struct Library {
   Library& operator=(const Library&)=delete;
 };
 
-static void milestone(const char* s){std::fputs(s,stderr);std::fputc('\n',stderr);std::fflush(stderr);}
+static void milestone(const char* s){
+#ifdef _WIN32
+  std::fputs(s,stderr);std::fputc('\n',stderr);std::fflush(stderr);
+#else
+  (void)s;
+#endif
+}
 int main(int argc,char** argv) {
   milestone("consumer:start");
   if(argc!=2){std::fputs("expected exact self-built library path\n",stderr);return 2;}
