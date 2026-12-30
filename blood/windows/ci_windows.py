@@ -229,8 +229,10 @@ def one(project,toolroot,work,native,consumer=False):
   need(obs["actual_image_matches"] and obs["process_executed"] and obs["architecture"]["route"]=="windows-x64-native-host","C++ host image/architecture guard failed")
   if obs["rc"]!=0:
    message=err.decode("utf-8",errors="replace").strip()
-   known=re.fullmatch(r"consumer failed: (?:open failed(?: win32=\d+)?|missing public symbol|registration failed|C\+\+/Blood register mismatch or trap|incomplete consumer test)",message)
-   raise RuntimeError("C++ host exited %d: %s"%(obs["rc"],message if known else "unclassified host error"))
+   markers=",".join(re.findall(r"^consumer:(start|loaded|resolved|entered|first-vectors|all-vectors|left)\r?$",message,re.M))
+   last=message.splitlines()[-1] if message else ""
+   known=re.fullmatch(r"consumer failed: (?:open failed(?: win32=\d+)?|missing public symbol|registration failed|C\+\+/Blood register mismatch or trap|incomplete consumer test)",last)
+   raise RuntimeError("C++ host exited 0x%08X after [%s]: %s"%(obs["rc"],markers,last if known else "no reported exception"))
   text=out.decode("utf-8",errors="strict").strip()
   need(text=="C++17 consumer: 21450 checked register calls","compiled C++17 consumer did not pass")
   result.update({"cpp17_reference_calls":21450,"cpp17_consumer_process":obs})
