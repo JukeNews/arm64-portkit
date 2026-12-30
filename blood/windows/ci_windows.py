@@ -257,17 +257,18 @@ def one(project,toolroot,work,expected_host,consumer=False):
 @contextmanager
 def owned_job_directory():
  # A defunct compiler helper can still be closing a temp file on Windows.
- # Retry only transient sharing/emptiness errors, on the new directory we own.
- # Never ignore a permanent error and never accept an incomplete cleanup.
+ # Windows can briefly hold the completed compiler or emulated PE during cleanup.
+ # Retry only access/sharing/emptiness failures on our newly created directory.
+ # Never change ACLs, ignore a persistent error, or accept incomplete cleanup.
  folder=tempfile.TemporaryDirectory(prefix="blood-win-gate-",delete=False)
  try:yield folder.name
  finally:
-  for delay in (0,.05,.1,.2,.4,.8,1.6,2.0):
+  for delay in (0,.05,.1,.2,.4,.8,1.6,2.0,3.0,4.0):
    if delay:time.sleep(delay)
    try:folder.cleanup()
    except OSError as exc:
-    if getattr(exc,"winerror",None) not in (32,145):raise
-    if delay==2.0:raise
+    if getattr(exc,"winerror",None) not in (5,32,145):raise
+    if delay==4.0:raise
    else:break
   need(not Path(folder.name).exists(),"temporary gate directory not removed")
 
