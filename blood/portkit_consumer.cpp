@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <filesystem>
 #include <stdexcept>
@@ -24,7 +25,8 @@ struct Library {
   ~Library(){if(lib)FreeLibrary(lib);}
   template<class F> F get(const char* name) const {
     auto symbol=GetProcAddress(lib,name);if(!symbol)throw std::runtime_error("missing public symbol");
-    return reinterpret_cast<F>(symbol);
+    F typed{};static_assert(sizeof(typed)==sizeof(symbol),"incompatible Windows function pointer ABI");
+    std::memcpy(&typed,&symbol,sizeof(typed));return typed;
   }
 #else
   void* lib;

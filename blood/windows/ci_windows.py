@@ -220,11 +220,11 @@ def one(project,toolroot,work,native,consumer=False):
  proof=json.loads(worker)
  need(proof["native_dll_cases"]==count and proof["native_dll_calls"]==5*count and proof["distinct_registered_threads"]==5 and proof["per_thread_cases"]==[count]*5 and proof["trap_checked_every_call"] is True and proof["dll_sha256"]==dll_pe["sha256"],"incomplete actual native DLL proof")
  if consumer:
-  compiler=shutil.which("clang++.exe",path=env["PATH"]);need(compiler is not None,"Clang++ required for C++17 consumer")
+  compiler=shutil.which("cl.exe",path=env["PATH"]);need(compiler is not None,"MSVC C++17 compiler required for native consumer")
   inc=project.parent/"modules/02_arm64_recomp_rt/include";probe=project/"portkit_consumer.cpp"
   need(inc.is_dir() and probe.is_file(),"complete checkout with portkit C++17 headers required")
   hostexe=d/"cpp17-consumer.exe"
-  run([compiler,"-std=c++17","-Wall","-Wextra","-Werror","-I",inc,"-I",d,probe,"-o",hostexe],d,env)
+  run([compiler,"/nologo","/std:c++17","/EHsc","/permissive-","/W4","/WX","/I"+str(inc),"/I"+str(d),probe,"/Fe:"+str(hostexe)],d,env)
   text,obs=observed(hostexe,[str(dll)],d,env)
   need(text=="C++17 consumer: 21450 checked register calls","compiled C++17 consumer did not pass")
   result.update({"cpp17_reference_calls":21450,"cpp17_consumer_process":obs})
