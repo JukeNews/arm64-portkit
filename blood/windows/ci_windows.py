@@ -178,7 +178,7 @@ def check_runtime_layout(parent):
  runtime=make_runtime_dirs(src,parent/"runtime")
  need({p.name for p in runtime.iterdir()}=={"home","app","cache","tmp"},"incomplete runtime state")
  need(list(src.iterdir())==[marker] and marker.read_bytes()==b"unchanged","source tree mutated")
-def one(project,toolroot,work,native):
+def one(project,toolroot,work,native,consumer=False):
  d=work/(project.parent.name.replace(" ","_")+"-source")
  kind,suites,count,pins=source_copy(project,d)
  # Static mode also parses all exact vectors; this is only source/architecture prep.
@@ -219,6 +219,15 @@ def one(project,toolroot,work,native):
  worker=run([sys.executable,"-B",Path(__file__).resolve(),"--dll-worker",d,kind,str(count)],d,env)
  proof=json.loads(worker)
  need(proof["native_dll_cases"]==count and proof["native_dll_calls"]==5*count and proof["distinct_registered_threads"]==5 and proof["per_thread_cases"]==[count]*5 and proof["trap_checked_every_call"] is True and proof["dll_sha256"]==dll_pe["sha256"],"incomplete actual native DLL proof")
+ if consumer:
+  compiler=shutil.which("clang++.exe",path=env["PATH"]);need(compiler is not None,"Clang++ required for C++17 consumer")
+  inc=project.parent/"modules/02_arm64_recomp_rt/include";probe=project/"portkit_consumer.cpp"
+  need(inc.is_dir() and probe.is_file(),"complete checkout with portkit C++17 headers required")
+  hostexe=d/"cpp17-consumer.exe"
+  run([compiler,"-std=c++17","-Wall","-Wextra","-Werror","-I",inc,"-I",d,probe,"-o",hostexe],d,env)
+  text,obs=observed(hostexe,[str(dll)],d,env)
+  need(text=="C++17 consumer: 21450 checked register calls","compiled C++17 consumer did not pass")
+  result.update({"cpp17_reference_calls":21450,"cpp17_consumer_process":obs})
  need(all(sha_file(d/n)==v and sha_file(project/n)==v for n,v in pins.items()),"source bytes changed")
  result.update({"windows_native_verified":True,"windows_program_executed":True,"blood_banner":version,"clang_banner":clang,
                 "actual_host_machine":host["host_machine"],"actual_process_machine":host["process_machine"],
@@ -237,7 +246,9 @@ def main():
  mode=p.add_mutually_exclusive_group(required=True)
  mode.add_argument("--inspect-only",action="store_true")
  mode.add_argument("--native",action="store_true")
+ p.add_argument("--cpp-consumer",action="store_true",help="Additionally compile the optional C++17 consumer from the full portkit checkout")
  args=p.parse_args()
+ need(not args.cpp_consumer or args.native,"--cpp-consumer requires --native")
  if args.native:native_x64() # fail before staging any PE on a non-Windows host
  need(not args.receipt.exists(),"receipt exists")
  with tempfile.TemporaryDirectory(prefix="blood-win-gate-") as temp:
@@ -246,7 +257,7 @@ def main():
   for i,project in enumerate(args.project):
    need(not project.is_symlink(),"linked project root")
    job=w/f"job{i}";job.mkdir()
-   results.append(one(project.resolve(),w/"toolchain",job,args.native))
+   results.append(one(project.resolve(),w/"toolchain",job,args.native,args.cpp_consumer))
   receipt={"target":TARGET,"compiler":r,"mode":"native-windows-x64" if args.native else "static-inspection-only",
            "projects":results,"native_windows_verified":bool(args.native and all(x["windows_native_verified"] for x in results)),
            "native_arm64_or_android_qualified":False,"binaries_redistributed":False}

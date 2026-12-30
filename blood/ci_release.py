@@ -80,7 +80,7 @@ def native_check(d:Path,kind:str,expected:int)->int:
    need(lib.blood_last_trap_code()==0 and actual==want,"native mismatch or trap")
  finally:lib.blood_thread_leave()
  return len(calls)
-def check_package(project:Path,tool:Path,work:Path,out:Path,native:bool)->dict:
+def check_package(project:Path,tool:Path,work:Path,out:Path,native:bool,consumer:bool=False)->dict:
  lock_file=project/"toolchain.lock.json"
  need(lock_file.is_file() and not lock_file.is_symlink() and lock_file.stat().st_size<=16384,"missing, linked or oversize toolchain lock")
  def unique(pairs):
@@ -116,10 +116,19 @@ def check_package(project:Path,tool:Path,work:Path,out:Path,native:bool)->dict:
   need(bool(shutil.which("clang") or env.get("BLOOD_CC")),"native mode needs Clang 16+")
   run([str(tool),"--frozen","build","--emit","cdylib","-o",str(here/"component.so"),"--emit-header",str(here/"component.h")],here,env)
   native_count=native_check(here,kind,expected[1])
+  if consumer:
+   cxx=shutil.which("c++")
+   need(cxx is not None,"C++17 compiler required for the explicit consumer probe")
+   inc=project.parent/"modules/02_arm64_recomp_rt/include";probe=project/"portkit_consumer.cpp"
+   need(inc.is_dir() and probe.is_file(),"consumer probe requires the complete portkit checkout")
+   run([cxx,"-std=c++17","-Wall","-Wextra","-Werror","-I",str(inc),"-I",str(here),str(probe),"-ldl","-o",str(here/"consumer")],here,env)
+   receipt=run([str(here/"consumer"),str(here/"component.so")],here,env).strip()
+   need(receipt=="C++17 consumer: 21450 checked register calls","compiled C++17 consumer did not pass")
  need(all(digest(here/f)==v for f,v in before.items()),"source changed during verification")
  need(all(digest(project/f)==v for f,v in before.items()),"original source changed during verification")
  # Compiler, working store, generated headers and binaries stay out.
  result={"component":kind,"compiler":PIN,"source_sha256":before,"vm_suites":expected[0],"linux_native_calls":native_count}
+ if consumer:result["cpp17_reference_calls"]=21450
  final=out/(kind+"-source.zip")
  with zipfile.ZipFile(final,"x",zipfile.ZIP_DEFLATED) as z:
   for f in sorted(needed):
@@ -139,11 +148,13 @@ def main():
  p.add_argument("--project",type=Path,action="append",required=True)
  p.add_argument("--out",type=Path,required=True)
  p.add_argument("--native",action="store_true")
+ p.add_argument("--cpp-consumer",action="store_true",help="Additionally compile the optional C++17 register consumer (full checkout only)")
  args=p.parse_args()
+ need(not args.cpp_consumer or args.native,"--cpp-consumer requires --native")
  args.out.mkdir(exist_ok=True,parents=True)
  # Shared verified extraction for one or more explicitly selected source packages.
  with tempfile.TemporaryDirectory(prefix="blood-source-ci-") as d:
   work=Path(d)
   tool=extract_compiler(args.archive.resolve(),work/"toolchain")
-  for project in args.project:check_package(project.resolve(),tool,work,args.out.resolve(),args.native)
+  for project in args.project:check_package(project.resolve(),tool,work,args.out.resolve(),args.native,args.cpp_consumer)
 if __name__=="__main__":main()

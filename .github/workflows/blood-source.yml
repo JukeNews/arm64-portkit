@@ -5,6 +5,7 @@ on:
       - experiment/blood-0.0.28-source
     paths:
       - 'blood/**'
+      - 'modules/02_arm64_recomp_rt/include/abi_mask.hpp'
       - '.github/workflows/blood-source.yml'
 permissions:
   contents: read
@@ -28,7 +29,7 @@ jobs:
             https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz
           printf '%s  %s\n' 6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b "$RUNNER_TEMP/blood.tar.gz" | sha256sum -c -
       - name: Verify frozen VM and build source-only candidate
-        run: python blood/ci_release.py --archive "$RUNNER_TEMP/blood.tar.gz" --project blood --out "$RUNNER_TEMP/blood-source" --native
+        run: python blood/ci_release.py --archive "$RUNNER_TEMP/blood.tar.gz" --project blood --out "$RUNNER_TEMP/blood-source" --native --cpp-consumer
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: blood-source-only

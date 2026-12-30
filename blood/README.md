@@ -30,3 +30,6 @@ Require each calling thread to register via blood_thread_enter() (return 0 is su
 
 ## Evidence
 The [0.0.24 Windows baseline](https://github.com/JukeNews/arm64-portkit/actions/runs/52789088497) passed 10 VM suites and 730 register vectors (3,650 calls) on the main thread plus four registered workers. That is not proof for 0.0.28. [Latest branch checks](https://github.com/JukeNews/arm64-portkit/actions?query=branch%3Aexperiment%2Fblood-0.0.28-source) report 0.0.28 by commit. Linux produces a source-only ZIP; Windows produces a JSON receipt, never the compiler or a linked binary. A passing port-component test is not application integration, performance, clean-install, or release qualification.
+
+## Optional compiled C++ consumer
+Run either native CI driver from the full experimental checkout with `--native --cpp-consumer`. It builds a small C++17 host against the generated public C header and the existing portkit constexpr reference, then checks 21,450 return values and trap codes. Shared library loading is limited to the explicitly supplied, locally built component. This is an opt-in interoperability test, not a replacement for header-only use or a performance claim. The standalone source ZIP and the normal application need no C++/Blood migration.
