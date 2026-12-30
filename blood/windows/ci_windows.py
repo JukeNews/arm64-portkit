@@ -126,14 +126,42 @@ def dll_worker(d,kind,expected):
  lib.blood_thread_leave.argtypes=[];lib.blood_thread_leave.restype=None
  lib.blood_last_trap_code.argtypes=[];lib.blood_last_trap_code.restype=ctypes.c_int32
  calls=parse_vectors(d,kind,expected)
- need(lib.blood_thread_enter()==0,"Blood thread entry refused")
- try:
-  for symbol,args,want,restype in calls:
-   fn=getattr(lib,symbol);fn.argtypes=[ctypes.c_uint64]*len(args);fn.restype=restype
-   got=fn(*args)
-   need(lib.blood_last_trap_code()==0 and got==want,"actual DLL mismatch or trap")
- finally:lib.blood_thread_leave()
- print(json.dumps({"native_dll_cases":len(calls),"trap_checked_every_call":True,"actual_caller_dll_abi":abi["route"],"caller_sha256":abi["caller_sha256"],"dll_sha256":abi["dll_sha256"]},sort_keys=True))
+ # Resolve and freeze ctypes signatures before any thread starts.
+ prepared=[]
+ for symbol,args,want,restype in calls:
+  fn=getattr(lib,symbol);fn.argtypes=[ctypes.c_uint64]*len(args);fn.restype=restype
+  prepared.append((fn,args,want))
+ passes=registered_passes(lib,prepared)
+ total=sum(c for _,c in passes)
+ print(json.dumps({"native_dll_cases":len(calls),"native_dll_calls":total,"distinct_registered_threads":len({t for t,_ in passes}),
+                   "per_thread_cases":[c for _,c in passes],"trap_checked_every_call":True,"actual_caller_dll_abi":abi["route"],
+                   "caller_sha256":abi["caller_sha256"],"dll_sha256":abi["dll_sha256"]},sort_keys=True))
+
+def registered_passes(lib,calls):
+ from concurrent.futures import ThreadPoolExecutor
+ from threading import Barrier, get_native_id
+ barrier=Barrier(4,timeout=20)
+ def check(parallel):
+  entered=False
+  try:
+   need(lib.blood_thread_enter()==0,"Blood thread entry refused")
+   entered=True
+   if parallel:barrier.wait()
+   for fn,args,want in calls:
+    value=fn(*args)
+    need(lib.blood_last_trap_code()==0 and value==want,"actual DLL mismatch or trap")
+   return get_native_id(),len(calls)
+  except BaseException:
+   if parallel:barrier.abort()
+   raise
+  finally:
+   if entered:lib.blood_thread_leave()
+ main=check(False)
+ with ThreadPoolExecutor(max_workers=4) as pool:
+  work=[pool.submit(check,True) for _ in range(4)]
+  passes=[main]+[f.result() for f in work]
+ need(len({t for t,_ in passes})==5 and all(c==len(calls) for _,c in passes),"incomplete registered thread proof")
+ return passes
 def make_runtime_dirs(project, runtime):
  project=project.resolve();runtime=runtime.resolve()
  need(not runtime.is_relative_to(project),"runtime state must be outside source")
@@ -190,7 +218,7 @@ def one(project,toolroot,work,native):
  # Fresh Python subprocess owns the DLL handle, exits before temp cleanup.
  worker=run([sys.executable,"-B",Path(__file__).resolve(),"--dll-worker",d,kind,str(count)],d,env)
  proof=json.loads(worker)
- need(proof["native_dll_cases"]==count and proof["trap_checked_every_call"] and proof["dll_sha256"]==dll_pe["sha256"],"incomplete actual native DLL proof")
+ need(proof["native_dll_cases"]==count and proof["native_dll_calls"]==5*count and proof["distinct_registered_threads"]==5 and proof["per_thread_cases"]==[count]*5 and proof["trap_checked_every_call"] is True and proof["dll_sha256"]==dll_pe["sha256"],"incomplete actual native DLL proof")
  need(all(sha_file(d/n)==v and sha_file(project/n)==v for n,v in pins.items()),"source bytes changed")
  result.update({"windows_native_verified":True,"windows_program_executed":True,"blood_banner":version,"clang_banner":clang,
                 "actual_host_machine":host["host_machine"],"actual_process_machine":host["process_machine"],
