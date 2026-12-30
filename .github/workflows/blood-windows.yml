@@ -1,8 +1,8 @@
-name: Blood native Windows x64 proof
+name: Blood Windows ARM-host x64 compatibility proof
 on:
   push:
     branches:
-      - experiment/blood-0.0.28-source
+      - experiment/blood-0.0.28-windows-arm-compat
     paths:
       - 'blood/**'
       - 'modules/02_arm64_recomp_rt/include/abi_mask.hpp'
@@ -11,9 +11,9 @@ permissions:
   contents: read
 jobs:
   windows:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/experiment/blood-0.0.28-source'
-    runs-on: windows-2025
-    timeout-minutes: 25
+    if: github.event_name == 'push' && github.ref == 'refs/heads/experiment/blood-0.0.28-windows-arm-compat'
+    runs-on: windows-11-arm
+    timeout-minutes: 30
     env:
       GIT_CONFIG_COUNT: '2'
       GIT_CONFIG_KEY_0: core.autocrlf
@@ -35,16 +35,16 @@ jobs:
           curl.exe --fail --location --proto '=https' --tlsv1.2 --retry 2 --output $archive 'https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-windows-x86_64.zip'
           if ($LASTEXITCODE -ne 0) { throw 'Pinned archive download failed' }
           if ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant() -ne '096ab95093b94792736121437f43f5eed7a240d14030196c126db79dd1f6aa0b') { throw 'Pinned archive SHA mismatch' }
-      - name: Build and run real native EXE and full DLL parity
+      - name: Build/run x64 EXE and full DLL parity on ARM64 host
         shell: pwsh
         run: |
           $archive = Join-Path $env:RUNNER_TEMP 'blood-0.0.28-windows-x86_64.zip'
           $receipt = Join-Path $env:RUNNER_TEMP 'blood-windows-proof.json'
-          python -B blood/windows/ci_windows.py --archive $archive --project blood --receipt $receipt --native --cpp-consumer
-          if ($LASTEXITCODE -ne 0) { throw 'Native Windows proof failed' }
+          python -B blood/windows/ci_windows.py --archive $archive --project blood --receipt $receipt --arm-compat --cpp-consumer
+          if ($LASTEXITCODE -ne 0) { throw 'x64 compatibility proof failed' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: blood-windows-x64-proof
+          name: blood-windows-arm-x64-compatibility-proof
           if-no-files-found: error
           retention-days: 14
           path: ${{ runner.temp }}/blood-windows-proof.json

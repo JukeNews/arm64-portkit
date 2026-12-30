@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Pinned no-install Blood Windows x64 gate. Static mode is NOT native QA."""
+"""Pinned no-install Blood Windows x64 gate. Separate native and ARM-host compatibility modes."""
 from __future__ import annotations
 import argparse, ctypes, hashlib, json, os, re, shutil, struct, subprocess, sys, tempfile
 from pathlib import Path
 from contextlib import contextmanager
 import time
 from stage_archive import PINS, stage, sha_file
-from pe_probe import X64, inspect, query_process, classify, inprocess_pair
+from pe_probe import X64, ARM64, inspect, query_process, classify, inprocess_pair
 from win_observe import run_observed
 
 VERSION="0.0.28"
@@ -16,12 +16,17 @@ LIBS=("kernel32.lib","synchronization.lib","bcrypt.lib","ws2_32.lib","legacy_std
 
 def need(value,message):
  if not value:raise RuntimeError(message)
-def native_x64():
- need(os.name=="nt" and struct.calcsize("P")==8,"actual native Windows x64 runner required; no emulation")
+def expected_route(machine):
+ if machine==X64:return "windows-x64-native-host"
+ if machine==ARM64:return "windows-x64-on-arm64-compatibility"
+ raise RuntimeError("unsupported expected Windows host")
+def windows_x64(expected_host):
+ need(os.name=="nt" and struct.calcsize("P")==8,"actual Windows 64-bit Python required")
  p=query_process()
- need(p["host_machine"]==X64 and p["reported_process_machine"]==0,"real Windows native x64 process required")
+ need(p["host_machine"]==expected_host,"actual Windows host architecture differs from requested mode")
  caller=inspect(p["image_path"])
- classify(p["host_machine"],p["reported_process_machine"],caller,expected_machine=X64,expected_role="exe")
+ route=classify(p["host_machine"],p["reported_process_machine"],caller,expected_machine=X64,expected_role="exe")
+ need(route["route"]==expected_route(expected_host),"actual x64 Python caller does not match requested route")
  return {"host_machine":p["host_machine"],"process_machine":p["reported_process_machine"],"caller":caller}
 def run(args,work,env,timeout=180):
  p=subprocess.run([str(x) for x in args],cwd=work,env=env,capture_output=True,text=True,errors="replace",timeout=timeout)
@@ -32,9 +37,9 @@ def run(args,work,env,timeout=180):
   lines=[s for s in msg.splitlines() if re.search(r"(error:|failed|refused|missing|not supported)",s,re.I)]
   raise RuntimeError("isolated command failed (exit %d): %s"%(p.returncode," | ".join(lines[-5:])[:1600]))
  return p.stdout+p.stderr
-def observed(exe,args,work,env,timeout=180):
- proof,out,err=run_observed(exe,args,work,env,X64,X64,timeout)
- need(proof["rc"]==0 and proof["actual_image_matches"] and proof["process_executed"] and proof["architecture"]["route"]=="windows-x64-native-host","observed actual child execution failed or was not native x64")
+def observed(exe,args,work,env,expected_host,timeout=180):
+ proof,out,err=run_observed(exe,args,work,env,expected_host,X64,timeout)
+ need(proof["rc"]==0 and proof["actual_image_matches"] and proof["process_executed"] and proof["architecture"]["route"]==expected_route(expected_host),"observed child failed or route did not match requested host")
  return out.decode("utf-8",errors="strict").strip(),proof
 def isolated_sdk_env(env):
  # Only Windows toolchain environment names; discard runner credentials and
@@ -46,7 +51,7 @@ def isolated_sdk_env(env):
  prefixes=("WINDOWSSDK","UCRT","UNIVERSALCRT","VCTOOLS","VCINSTALL","VSCMD_","VSINSTALL","VISUALSTUDIO",
            "EXTENSIONSDK","NETFXSDK","FRAMEWORK")
  return {k.upper():v for k,v in env.items() if k.upper() in names or k.upper().startswith(prefixes)}
-def msvc_environment(work):
+def msvc_environment(work,expected_host):
  # The actual Windows runner, not an assumed environment variable, selects
  # installed x64 MSVC desktop workload and SDK. No install or global PATH edit.
  vswhere=Path(os.environ.get("ProgramFiles(x86)",r"C:\Program Files (x86)"))/"Microsoft Visual Studio/Installer/vswhere.exe"
@@ -60,7 +65,8 @@ def msvc_environment(work):
  need(cmd.is_file(),"Windows command interpreter missing")
  # Pass a literal Windows command line, not C-runtime argv quoting: cmd parses
  # the contents after /c itself, including the quoted space-bearing batch path.
- command=f'"{cmd}" /d /u /c call "{dev}" -arch=x64 -host_arch=x64 >nul && set'
+ host_arch="arm64" if expected_host==ARM64 else "x64"
+ command=f'"{cmd}" /d /u /c call "{dev}" -arch=x64 -host_arch={host_arch} >nul && set'
  p=subprocess.run(command,executable=str(cmd),cwd=work,capture_output=True,timeout=60,check=True)
  env={}
  for line in p.stdout.decode("utf-16-le").splitlines():
@@ -119,10 +125,10 @@ def parse_vectors(d,kind,expected):
  need(len(calls)==expected,"incomplete native fixture vector set")
  need(len({(symbol,tuple(args)) for symbol,args,_,_ in calls})==expected,"duplicate native fixture vector")
  return calls
-def dll_worker(d,kind,expected):
- host=native_x64(); pe=inspect(d/"component.dll")
+def dll_worker(d,kind,expected,expected_host):
+ host=windows_x64(expected_host); pe=inspect(d/"component.dll")
  abi=inprocess_pair(host["host_machine"],host["process_machine"],host["caller"],pe)
- need(abi["route"]=="windows-x64-native-host","emulated DLL route is outside this gate")
+ need(abi["route"]==expected_route(expected_host),"caller/DLL route mismatch")
  lib=ctypes.CDLL(str((d/"component.dll").resolve()))
  lib.blood_thread_enter.argtypes=[];lib.blood_thread_enter.restype=ctypes.c_int32
  lib.blood_thread_leave.argtypes=[];lib.blood_thread_leave.restype=None
@@ -180,16 +186,16 @@ def check_runtime_layout(parent):
  runtime=make_runtime_dirs(src,parent/"runtime")
  need({p.name for p in runtime.iterdir()}=={"home","app","cache","tmp"},"incomplete runtime state")
  need(list(src.iterdir())==[marker] and marker.read_bytes()==b"unchanged","source tree mutated")
-def one(project,toolroot,work,native,consumer=False):
+def one(project,toolroot,work,expected_host,consumer=False):
  d=work/(project.parent.name.replace(" ","_")+"-source")
  kind,suites,count,pins=source_copy(project,d)
  # Static mode also parses all exact vectors; this is only source/architecture prep.
  parse_vectors(d,kind,count)
  result={"component":kind,"source_sha256":pins,"expected_vm_suites":suites,"expected_native_cases":count,
-         "windows_native_verified":False,"windows_program_executed":False}
- if not native:return result
- host=native_x64()
- env,clang=msvc_environment(work)
+         "windows_native_verified":False,"windows_x64_compatibility_verified":False,"windows_program_executed":False}
+ if expected_host is None:return result
+ host=windows_x64(expected_host)
+ env,clang=msvc_environment(work,expected_host)
  # Blood refuses to place a compiler cache inside its project. Keep all
  # process-local state beside the source, also on Windows with short TEMP paths.
  runtime=make_runtime_dirs(d,work/"runtime")
@@ -198,7 +204,7 @@ def one(project,toolroot,work,native,consumer=False):
              "BLOOD_HOME":str(runtime/"home"),"BLOOD_OFFLINE":"1","BLOOD_CPU":"x86-64",
              "BLOOD_STD_STORE":str(toolroot/"share/blood/std-store")})
  tool=toolroot/"bin/blood.exe"
- version,compiler_observation=observed(tool,["--version"],d,env)
+ version,compiler_observation=observed(tool,["--version"],d,env,expected_host)
  need(re.fullmatch(r"blood "+re.escape(VERSION)+r"(?: \([^\r\n]+\))?",version),"unexpected native Blood banner")
  run([tool,"check"],d,env);run([tool,"--frozen","check"],d,env)
  vm=run([tool,"--frozen","test","--engine","vm"],d,env)
@@ -208,18 +214,21 @@ def one(project,toolroot,work,native,consumer=False):
  run([tool,"--frozen","build","--target",TARGET,"--emit","exe","-o",exe],d,env,timeout=300)
  exe_pe=inspect(exe)
  classify(host["host_machine"],host["process_machine"],exe_pe,expected_machine=X64,expected_role="exe")
- smoke,exe_observation=observed(exe,[],d,env)
+ smoke,exe_observation=observed(exe,[],d,env,expected_host)
  need(smoke=="Detached synthetic parity prototype.","real native executable output mismatch")
  run([tool,"--frozen","build","--target",TARGET,"--emit","cdylib","-o",dll,"--emit-header",header],d,env,timeout=300)
  dll_pe=inspect(dll)
  abi=inprocess_pair(host["host_machine"],host["process_machine"],host["caller"],dll_pe)
- need(abi["route"]=="windows-x64-native-host","caller/DLL architecture mismatch")
+ need(abi["route"]==expected_route(expected_host),"caller/DLL architecture mismatch")
  header_text=header.read_text(encoding="utf-8")
  for symbol,_,_,_ in parse_vectors(d,kind,count):
   need(re.search(r"\b"+re.escape(symbol)+r"\s*\(",header_text),"generated API header is incomplete")
  # Fresh Python subprocess owns the DLL handle, exits before temp cleanup.
- worker=run([sys.executable,"-B",Path(__file__).resolve(),"--dll-worker",d,kind,str(count)],d,env)
- proof=json.loads(worker)
+ worker_observation,worker_out,_=run_observed(sys.executable,["-B",Path(__file__).resolve(),"--dll-worker",d,kind,str(count),str(expected_host)],d,env,expected_host,X64)
+ need(worker_observation["rc"]==0 and worker_observation["actual_image_matches"] and worker_observation["process_executed"] and worker_observation["architecture"]["route"]==expected_route(expected_host),"observed DLL worker failed")
+ proof=json.loads(worker_out)
+ need(proof["caller_sha256"]==worker_observation["image"]["sha256"] and proof["actual_caller_dll_abi"]==expected_route(expected_host),"worker caller identity mismatch")
+ result["dll_worker_observation"]=worker_observation
  need(proof["native_dll_cases"]==count and proof["native_dll_calls"]==5*count and proof["distinct_registered_threads"]==5 and proof["per_thread_cases"]==[count]*5 and proof["trap_checked_every_call"] is True and proof["dll_sha256"]==dll_pe["sha256"],"incomplete actual native DLL proof")
  if consumer:
   compiler=shutil.which("cl.exe",path=env["PATH"]);need(compiler is not None,"MSVC C++17 compiler required for native consumer")
@@ -227,8 +236,8 @@ def one(project,toolroot,work,native,consumer=False):
   need(inc.is_dir() and probe.is_file(),"complete checkout with portkit C++17 headers required")
   hostexe=d/"cpp17-consumer.exe"
   run([compiler,"/nologo","/std:c++17","/MD","/EHsc","/permissive-","/W4","/WX","/I"+str(inc),"/I"+str(d),probe,"/Fe:"+str(hostexe)],d,env)
-  obs,out,err=run_observed(hostexe,[str(dll)],d,env,X64,X64,timeout=180)
-  need(obs["actual_image_matches"] and obs["process_executed"] and obs["architecture"]["route"]=="windows-x64-native-host","C++ host image/architecture guard failed")
+  obs,out,err=run_observed(hostexe,[str(dll)],d,env,expected_host,X64,timeout=180)
+  need(obs["actual_image_matches"] and obs["process_executed"] and obs["architecture"]["route"]==expected_route(expected_host),"C++ host image/architecture guard failed")
   if obs["rc"]!=0:
    message=err.decode("utf-8",errors="replace").strip()
    markers=",".join(re.findall(r"^consumer:(start|loaded|resolved|entered|first-vectors|all-vectors|left)\r?$",message,re.M))
@@ -239,7 +248,7 @@ def one(project,toolroot,work,native,consumer=False):
   need(text=="C++17 consumer: 21450 checked register calls","compiled C++17 consumer did not pass")
   result.update({"cpp17_reference_calls":21450,"cpp17_consumer_process":obs})
  need(all(sha_file(d/n)==v and sha_file(project/n)==v for n,v in pins.items()),"source bytes changed")
- result.update({"windows_native_verified":True,"windows_program_executed":True,"blood_banner":version,"clang_banner":clang,
+ result.update({"windows_native_verified":expected_host==X64,"windows_x64_compatibility_verified":expected_host==ARM64,"windows_program_executed":True,"windows_x64_route":expected_route(expected_host),"blood_banner":version,"clang_banner":clang,
                 "actual_host_machine":host["host_machine"],"actual_process_machine":host["process_machine"],
                 "vm_suites_passed":suites,"compiler_observation":compiler_observation,"exe_observation":exe_observation,
                 "exe_pe":exe_pe,"exe_stdout":smoke,"dll_pe":dll_pe,"ffi_header_sha256":sha_file(header),
@@ -264,8 +273,8 @@ def owned_job_directory():
 
 def main():
  if len(sys.argv)>1 and sys.argv[1]=="--dll-worker":
-  need(len(sys.argv)==5,"invalid internal DLL worker args")
-  dll_worker(Path(sys.argv[2]),sys.argv[3],int(sys.argv[4]));return
+  need(len(sys.argv)==6,"invalid internal DLL worker args")
+  dll_worker(Path(sys.argv[2]),sys.argv[3],int(sys.argv[4]),int(sys.argv[5]));return
  p=argparse.ArgumentParser(description=__doc__)
  p.add_argument("--archive",type=Path,required=True)
  p.add_argument("--project",type=Path,action="append",required=True)
@@ -273,10 +282,12 @@ def main():
  mode=p.add_mutually_exclusive_group(required=True)
  mode.add_argument("--inspect-only",action="store_true")
  mode.add_argument("--native",action="store_true")
+ mode.add_argument("--arm-compat",action="store_true",help="require actual Windows ARM64 host and matching x64 caller; not native ARM64")
  p.add_argument("--cpp-consumer",action="store_true",help="Additionally compile the optional C++17 consumer from the full portkit checkout")
  args=p.parse_args()
- need(not args.cpp_consumer or args.native,"--cpp-consumer requires --native")
- if args.native:native_x64() # fail before staging any PE on a non-Windows host
+ expected_host=X64 if args.native else ARM64 if args.arm_compat else None
+ need(not args.cpp_consumer or expected_host is not None,"integration proof requires a Windows execution mode")
+ if expected_host is not None:windows_x64(expected_host) # fail before staging PE on wrong host
  need(not args.receipt.exists(),"receipt exists")
  with owned_job_directory() as temp:
   w=Path(temp);check_runtime_layout(w/"layout-check");r=stage(args.archive.resolve(),w/"toolchain",VERSION)
@@ -284,11 +295,12 @@ def main():
   for i,project in enumerate(args.project):
    need(not project.is_symlink(),"linked project root")
    job=w/f"job{i}";job.mkdir()
-   results.append(one(project.resolve(),w/"toolchain",job,args.native,args.cpp_consumer))
-  receipt={"target":TARGET,"compiler":r,"mode":"native-windows-x64" if args.native else "static-inspection-only",
+   results.append(one(project.resolve(),w/"toolchain",job,expected_host,args.cpp_consumer))
+  receipt={"target":TARGET,"compiler":r,"mode":expected_route(expected_host) if expected_host is not None else "static-inspection-only",
            "projects":results,"native_windows_verified":bool(args.native and all(x["windows_native_verified"] for x in results)),
+           "windows_x64_compatibility_verified":bool(args.arm_compat and all(x["windows_x64_compatibility_verified"] for x in results)),
            "native_arm64_or_android_qualified":False,"binaries_redistributed":False}
   args.receipt.parent.mkdir(parents=True,exist_ok=True)
   with args.receipt.open("x",encoding="utf-8") as f:f.write(json.dumps(receipt,indent=2,sort_keys=True)+"\n")
- print(json.dumps({"mode":receipt["mode"],"components":[x["component"] for x in results],"native_windows_verified":receipt["native_windows_verified"]}))
+ print(json.dumps({"mode":receipt["mode"],"components":[x["component"] for x in results],"native_windows_verified":receipt["native_windows_verified"],"windows_x64_compatibility_verified":receipt["windows_x64_compatibility_verified"]}))
 if __name__=="__main__":main()
