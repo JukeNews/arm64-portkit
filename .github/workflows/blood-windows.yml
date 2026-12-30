@@ -1,25 +1,27 @@
-name: Blood Windows ARM-host x64 compatibility proof
+name: Blood Windows x64 developer kit qualification
 on:
   push:
     branches:
-      - experiment/blood-0.0.28-windows-arm-compat
+      - experiment/blood-0.0.28-windows-developer-kit
     paths:
       - 'blood/**'
-      - 'modules/02_arm64_recomp_rt/include/abi_mask.hpp'
       - '.github/workflows/blood-windows.yml'
 permissions:
   contents: read
 jobs:
-  windows:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/experiment/blood-0.0.28-windows-arm-compat'
-    runs-on: windows-11-arm
-    timeout-minutes: 30
+  native-kit:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/experiment/blood-0.0.28-windows-developer-kit'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    outputs:
+      kit_sha256: ${{ steps.verify.outputs.kit_sha256 }}
     env:
       GIT_CONFIG_COUNT: '2'
       GIT_CONFIG_KEY_0: core.autocrlf
       GIT_CONFIG_VALUE_0: 'false'
       GIT_CONFIG_KEY_1: core.eol
       GIT_CONFIG_VALUE_1: lf
+      SOURCE_BASE: 'f33b964f575274539ff7ae328796f01af2c709d8'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -33,18 +35,71 @@ jobs:
         run: |
           $archive = Join-Path $env:RUNNER_TEMP 'blood-0.0.28-windows-x86_64.zip'
           curl.exe --fail --location --proto '=https' --tlsv1.2 --retry 2 --output $archive 'https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-windows-x86_64.zip'
-          if ($LASTEXITCODE -ne 0) { throw 'Pinned archive download failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned compiler download failed' }
           if ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant() -ne '096ab95093b94792736121437f43f5eed7a240d14030196c126db79dd1f6aa0b') { throw 'Pinned archive SHA mismatch' }
-      - name: Build/run x64 EXE and full DLL parity on ARM64 host
+      - name: Build exact x64 library with original native component gates
         shell: pwsh
         run: |
           $archive = Join-Path $env:RUNNER_TEMP 'blood-0.0.28-windows-x86_64.zip'
-          $receipt = Join-Path $env:RUNNER_TEMP 'blood-windows-proof.json'
-          python -B blood/windows/ci_windows.py --archive $archive --project blood --receipt $receipt --arm-compat --cpp-consumer
-          if ($LASTEXITCODE -ne 0) { throw 'x64 compatibility proof failed' }
+          $output = Join-Path $env:RUNNER_TEMP 'blood-developer-kit-output'
+          New-Item -ItemType Directory -Path $output -ErrorAction Stop | Out-Null
+          $kit = Join-Path $output 'arm64-portkit-Blood-028-Windows-x64-Developer-Kit.zip'
+          $receipt = Join-Path $output 'native-build-proof.json'
+          python -B blood/windows/ci_windows.py --archive $archive --project blood --receipt $receipt --native --cpp-consumer --kit-output $kit --kit-commit $env:GITHUB_SHA --kit-source-base $env:SOURCE_BASE
+          if ($LASTEXITCODE -ne 0) { throw 'Native kit production failed' }
+      - name: Independently verify extracted kit on native Windows x64
+        id: verify
+        shell: pwsh
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'blood-developer-kit-output'
+          $kit = Join-Path $output 'arm64-portkit-Blood-028-Windows-x64-Developer-Kit.zip'
+          $receipt = Join-Path $output 'native-extracted-proof.json'
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $kit).Hash.ToLowerInvariant()
+          python -B blood/windows/developer_kit.py --archive $kit --project blood --commit $env:GITHUB_SHA --source-base $env:SOURCE_BASE --sha256 $hash --receipt $receipt --mode native
+          if ($LASTEXITCODE -ne 0) { throw 'Native extracted kit qualification failed' }
+          "kit_sha256=$hash" >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: blood-windows-arm-x64-compatibility-proof
+          name: blood-x64-developer-kit-native
+          path: ${{ runner.temp }}/blood-developer-kit-output/*
           if-no-files-found: error
-          retention-days: 14
-          path: ${{ runner.temp }}/blood-windows-proof.json
+          retention-days: 7
+  arm-compat:
+    needs: native-kit
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    env:
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      SOURCE_BASE: 'f33b964f575274539ff7ae328796f01af2c709d8'
+      KIT_SHA256: ${{ needs.native-kit.outputs.kit_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: blood-x64-developer-kit-native
+          path: ${{ runner.temp }}/blood-kit-received
+          digest-mismatch: error
+      - name: Independently verify precisely the native-produced x64 kit on actual ARM64 host
+        shell: pwsh
+        run: |
+          $kit = Join-Path $env:RUNNER_TEMP 'blood-kit-received/arm64-portkit-Blood-028-Windows-x64-Developer-Kit.zip'
+          $receipt = Join-Path $env:RUNNER_TEMP 'blood-arm-extracted-proof.json'
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $kit).Hash.ToLowerInvariant() -ne $env:KIT_SHA256) { throw 'Different kit bytes received' }
+          python -B blood/windows/developer_kit.py --archive $kit --project blood --commit $env:GITHUB_SHA --source-base $env:SOURCE_BASE --sha256 $env:KIT_SHA256 --receipt $receipt --mode arm-compat
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted x64 kit compatibility failed' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: blood-x64-developer-kit-arm-compat-receipt
+          path: ${{ runner.temp }}/blood-arm-extracted-proof.json
+          if-no-files-found: error
+          retention-days: 7

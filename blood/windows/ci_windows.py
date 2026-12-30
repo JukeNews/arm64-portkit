@@ -186,7 +186,7 @@ def check_runtime_layout(parent):
  runtime=make_runtime_dirs(src,parent/"runtime")
  need({p.name for p in runtime.iterdir()}=={"home","app","cache","tmp"},"incomplete runtime state")
  need(list(src.iterdir())==[marker] and marker.read_bytes()==b"unchanged","source tree mutated")
-def one(project,toolroot,work,expected_host,consumer=False):
+def one(project,toolroot,work,expected_host,consumer=False,kit_args=None):
  d=work/(project.parent.name.replace(" ","_")+"-source")
  kind,suites,count,pins=source_copy(project,d)
  # Static mode also parses all exact vectors; this is only source/architecture prep.
@@ -253,6 +253,9 @@ def one(project,toolroot,work,expected_host,consumer=False):
                 "vm_suites_passed":suites,"compiler_observation":compiler_observation,"exe_observation":exe_observation,
                 "exe_pe":exe_pe,"exe_stdout":smoke,"dll_pe":dll_pe,"ffi_header_sha256":sha_file(header),
                 "dll_proof":proof})
+ if kit_args is not None:
+  from developer_kit import package
+  result["developer_kit"]=package(project,d,toolroot,result,*kit_args)
  return result
 @contextmanager
 def owned_job_directory():
@@ -284,9 +287,15 @@ def main():
  mode.add_argument("--inspect-only",action="store_true")
  mode.add_argument("--native",action="store_true")
  mode.add_argument("--arm-compat",action="store_true",help="require actual Windows ARM64 host and matching x64 caller; not native ARM64")
+ p.add_argument("--kit-output",type=Path,help="fresh output ZIP outside source, native x64 build only")
+ p.add_argument("--kit-commit");p.add_argument("--kit-source-base")
  p.add_argument("--cpp-consumer",action="store_true",help="Additionally compile the optional C++17 consumer from the full portkit checkout")
  args=p.parse_args()
  expected_host=X64 if args.native else ARM64 if args.arm_compat else None
+ kit_args=None
+ if any((args.kit_output,args.kit_commit,args.kit_source_base)):
+  need(args.native and len(args.project)==1 and all((args.kit_output,args.kit_commit,args.kit_source_base)),"kit production requires one native x64 project and all provenance arguments")
+  kit_args=(args.kit_output.resolve(),args.kit_commit,args.kit_source_base)
  need(not args.cpp_consumer or expected_host is not None,"integration proof requires a Windows execution mode")
  if expected_host is not None:windows_x64(expected_host) # fail before staging PE on wrong host
  need(not args.receipt.exists(),"receipt exists")
@@ -296,7 +305,7 @@ def main():
   for i,project in enumerate(args.project):
    need(not project.is_symlink(),"linked project root")
    job=w/f"job{i}";job.mkdir()
-   results.append(one(project.resolve(),w/"toolchain",job,expected_host,args.cpp_consumer))
+   results.append(one(project.resolve(),w/"toolchain",job,expected_host,args.cpp_consumer,kit_args))
   receipt={"target":TARGET,"compiler":r,"mode":expected_route(expected_host) if expected_host is not None else "static-inspection-only",
            "projects":results,"native_windows_verified":bool(args.native and all(x["windows_native_verified"] for x in results)),
            "windows_x64_compatibility_verified":bool(args.arm_compat and all(x["windows_x64_compatibility_verified"] for x in results)),
