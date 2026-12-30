@@ -1,11 +1,11 @@
 {
   "compiler": {
-    "archive_sha256": "e17a873659d8efbc8b772a50fdfda5d4caa34918f03d69b7bbc519028aceda94",
-    "archive_size": 139903883,
-    "compiler_sha256": "d3a0e24a5fc91c127fc4adf8ea4be7aa233795ffec217e6ed886522de62c35c9",
-    "url": "https://github.com/anomalyco/blood/releases/download/v0.0.24/blood-0.0.24-linux-x86_64.tar.gz",
-    "version": "0.0.24",
-    "version_stdout": "blood 0.0.24 (store vintage #e480e909)"
+    "version": "0.0.28",
+    "url": "https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz",
+    "archive_sha256": "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b",
+    "archive_size": 149681457,
+    "compiler_sha256": "988ce52183d0709b86602a9cc49d8a83282b25a636c196c384806868568cba10",
+    "version_stdout": "blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
   },
   "component": "portkit_register",
   "test_counts": [

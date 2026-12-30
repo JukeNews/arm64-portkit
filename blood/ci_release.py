@@ -5,12 +5,12 @@ from __future__ import annotations
 import argparse, ctypes, hashlib, json, os, platform, re, shutil, subprocess, tarfile, tempfile, zipfile
 from pathlib import Path, PurePosixPath
 PIN = {
- "version":"0.0.24",
- "url":"https://github.com/anomalyco/blood/releases/download/v0.0.24/blood-0.0.24-linux-x86_64.tar.gz",
- "archive_sha256":"e17a873659d8efbc8b772a50fdfda5d4caa34918f03d69b7bbc519028aceda94",
- "archive_size":139903883,
- "compiler_sha256":"d3a0e24a5fc91c127fc4adf8ea4be7aa233795ffec217e6ed886522de62c35c9",
- "version_stdout":"blood 0.0.24 (store vintage #e480e909)",
+ "version": "0.0.28",
+ "url": "https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz",
+ "archive_sha256": "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b",
+ "archive_size": 149681457,
+ "compiler_sha256": "988ce52183d0709b86602a9cc49d8a83282b25a636c196c384806868568cba10",
+ "version_stdout": "blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
 }
 def digest(path:Path)->str:
  h=hashlib.sha256()
@@ -103,7 +103,7 @@ def check_package(project:Path,tool:Path,work:Path,out:Path,native:bool)->dict:
  before={f:digest(here/f) for f in needed}
  home=work/(kind+"-home");home.mkdir()
  tmp=work/(kind+"-tmp");tmp.mkdir()
- env=os.environ.copy();env.update({"HOME":str(home),"TMPDIR":str(tmp)})
+ env=os.environ.copy();env.update({"HOME":str(home),"TMPDIR":str(tmp),"BLOOD_OFFLINE":"1","BLOOD_CACHE_DIR":str(work/(kind+"-cache"))})
  version=run([str(tool),"--version"],here,env).strip()
  need(version==PIN["version_stdout"],"wrong compiler version")
  run([str(tool),"check"],here,env)

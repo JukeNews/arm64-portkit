@@ -2,7 +2,7 @@ name: Blood native Windows x64 proof
 on:
   push:
     branches:
-      - experiment/blood-0.0.24-source
+      - experiment/blood-0.0.28-source
     paths:
       - 'blood/**'
       - '.github/workflows/blood-windows.yml'
@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   windows:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/experiment/blood-0.0.24-source'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/experiment/blood-0.0.28-source'
     runs-on: windows-2025
     timeout-minutes: 25
     env:
@@ -30,14 +30,14 @@ jobs:
       - name: Fetch exact official Windows x64 compiler
         shell: pwsh
         run: |
-          $archive = Join-Path $env:RUNNER_TEMP 'blood-0.0.24-windows-x86_64.zip'
-          curl.exe --fail --location --proto '=https' --tlsv1.2 --retry 2 --output $archive 'https://github.com/anomalyco/blood/releases/download/v0.0.24/blood-0.0.24-windows-x86_64.zip'
+          $archive = Join-Path $env:RUNNER_TEMP 'blood-0.0.28-windows-x86_64.zip'
+          curl.exe --fail --location --proto '=https' --tlsv1.2 --retry 2 --output $archive 'https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-windows-x86_64.zip'
           if ($LASTEXITCODE -ne 0) { throw 'Pinned archive download failed' }
-          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant() -ne '4ccd1918b849cb54553112a2b00e8241a4e9b2b5f195dd6adef20937a86e1ab2') { throw 'Pinned archive SHA mismatch' }
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant() -ne '096ab95093b94792736121437f43f5eed7a240d14030196c126db79dd1f6aa0b') { throw 'Pinned archive SHA mismatch' }
       - name: Build and run real native EXE and full DLL parity
         shell: pwsh
         run: |
-          $archive = Join-Path $env:RUNNER_TEMP 'blood-0.0.24-windows-x86_64.zip'
+          $archive = Join-Path $env:RUNNER_TEMP 'blood-0.0.28-windows-x86_64.zip'
           $receipt = Join-Path $env:RUNNER_TEMP 'blood-windows-proof.json'
           python -B blood/windows/ci_windows.py --archive $archive --project blood --receipt $receipt --native
           if ($LASTEXITCODE -ne 0) { throw 'Native Windows proof failed' }

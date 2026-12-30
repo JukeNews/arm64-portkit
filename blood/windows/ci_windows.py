@@ -7,7 +7,7 @@ from stage_archive import PINS, stage, sha_file
 from pe_probe import X64, inspect, query_process, classify, inprocess_pair
 from win_observe import run_observed
 
-VERSION="0.0.24"
+VERSION="0.0.28"
 TARGET="windows-x64"
 CASES={"buildforge_page":(16,636,"policy.blood"),"portkit_register":(10,730,"abi.blood")}
 LIBS=("kernel32.lib","synchronization.lib","bcrypt.lib","ws2_32.lib","legacy_stdio_definitions.lib","msvcrt.lib","ucrt.lib","vcruntime.lib")
@@ -197,7 +197,7 @@ def one(project,toolroot,work,native):
              "BLOOD_STD_STORE":str(toolroot/"share/blood/std-store")})
  tool=toolroot/"bin/blood.exe"
  version,compiler_observation=observed(tool,["--version"],d,env)
- need(re.fullmatch(r"blood 0\.0\.24(?: \([^\r\n]+\))?",version),"unexpected native Blood banner")
+ need(re.fullmatch(r"blood "+re.escape(VERSION)+r"(?: \([^\r\n]+\))?",version),"unexpected native Blood banner")
  run([tool,"check"],d,env);run([tool,"--frozen","check"],d,env)
  vm=run([tool,"--frozen","test","--engine","vm"],d,env)
  ok=re.search(r"executed=(\d+) passed=(\d+) failed=(\d+) skipped=(\d+) refused=(\d+)",vm)

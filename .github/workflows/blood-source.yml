@@ -2,7 +2,7 @@ name: Blood source candidate checks
 on:
   push:
     branches:
-      - experiment/blood-0.0.24-source
+      - experiment/blood-0.0.28-source
     paths:
       - 'blood/**'
       - '.github/workflows/blood-source.yml'
@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   source:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/experiment/blood-0.0.24-source'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/experiment/blood-0.0.28-source'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -25,8 +25,8 @@ jobs:
         run: |
           curl --fail --location --proto '=https' --tlsv1.2 --retry 2 \
             --output "$RUNNER_TEMP/blood.tar.gz" \
-            https://github.com/anomalyco/blood/releases/download/v0.0.24/blood-0.0.24-linux-x86_64.tar.gz
-          printf '%s  %s\n' e17a873659d8efbc8b772a50fdfda5d4caa34918f03d69b7bbc519028aceda94 "$RUNNER_TEMP/blood.tar.gz" | sha256sum -c -
+            https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz
+          printf '%s  %s\n' 6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b "$RUNNER_TEMP/blood.tar.gz" | sha256sum -c -
       - name: Verify frozen VM and build source-only candidate
         run: python blood/ci_release.py --archive "$RUNNER_TEMP/blood.tar.gz" --project blood --out "$RUNNER_TEMP/blood-source" --native
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
