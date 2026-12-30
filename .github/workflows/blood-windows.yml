@@ -1,0 +1,49 @@
+name: Blood native Windows x64 proof
+on:
+  push:
+    branches:
+      - experiment/blood-0.0.24-source
+    paths:
+      - 'blood/**'
+      - '.github/workflows/blood-windows.yml'
+permissions:
+  contents: read
+jobs:
+  windows:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/experiment/blood-0.0.24-source'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Fetch exact official Windows x64 compiler
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'blood-0.0.24-windows-x86_64.zip'
+          curl.exe --fail --location --proto '=https' --tlsv1.2 --retry 2 --output $archive 'https://github.com/anomalyco/blood/releases/download/v0.0.24/blood-0.0.24-windows-x86_64.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned archive download failed' }
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant() -ne '4ccd1918b849cb54553112a2b00e8241a4e9b2b5f195dd6adef20937a86e1ab2') { throw 'Pinned archive SHA mismatch' }
+      - name: Build and run real native EXE and full DLL parity
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'blood-0.0.24-windows-x86_64.zip'
+          $receipt = Join-Path $env:RUNNER_TEMP 'blood-windows-proof.json'
+          python -B blood/windows/ci_windows.py --archive $archive --project blood --receipt $receipt --native
+          if ($LASTEXITCODE -ne 0) { throw 'Native Windows proof failed' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: blood-windows-x64-proof
+          if-no-files-found: error
+          retention-days: 14
+          path: ${{ runner.temp }}/blood-windows-proof.json

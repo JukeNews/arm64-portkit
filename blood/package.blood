@@ -1,0 +1,14 @@
+Package {
+    name: "portkit_register"
+    version: "0.1.0"
+    entry: "portkit_register.main"
+    ffi: Ffi {
+        symbols: [
+            "portkit_register_bool_v1",
+            "portkit_register_u8_v1",
+            "portkit_register_u16_v1",
+            "portkit_register_u32_v1",
+            "portkit_register_u64_v1",
+        ]
+    }
+}

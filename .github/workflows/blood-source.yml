@@ -1,0 +1,37 @@
+name: Blood source candidate checks
+on:
+  push:
+    branches:
+      - experiment/blood-0.0.24-source
+    paths:
+      - 'blood/**'
+      - '.github/workflows/blood-source.yml'
+permissions:
+  contents: read
+jobs:
+  source:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/experiment/blood-0.0.24-source'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Fetch exact official Blood Linux asset
+        shell: bash
+        run: |
+          curl --fail --location --proto '=https' --tlsv1.2 --retry 2 \
+            --output "$RUNNER_TEMP/blood.tar.gz" \
+            https://github.com/anomalyco/blood/releases/download/v0.0.24/blood-0.0.24-linux-x86_64.tar.gz
+          printf '%s  %s\n' e17a873659d8efbc8b772a50fdfda5d4caa34918f03d69b7bbc519028aceda94 "$RUNNER_TEMP/blood.tar.gz" | sha256sum -c -
+      - name: Verify frozen VM and build source-only candidate
+        run: python blood/ci_release.py --archive "$RUNNER_TEMP/blood.tar.gz" --project blood --out "$RUNNER_TEMP/blood-source" --native
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: blood-source-only
+          if-no-files-found: error
+          retention-days: 14
+          path: ${{ runner.temp }}/blood-source/*.zip

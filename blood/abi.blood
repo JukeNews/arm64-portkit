@@ -1,0 +1,15 @@
+namespace portkit_register.abi
+
+// Blood-native counterparts to the unsigned and bool forms of the exact
+// portkit C++17 narrow_register. Existing header remains constexpr and is
+// not replaced; signed conversion is deliberately outside this API.
+@export("portkit_register_bool_v1")
+pub fn narrow_bool(value: u64) -> u64 { value % 2 }
+@export("portkit_register_u8_v1")
+pub fn narrow_u8(value: u64) -> u64 { value % 256 }
+@export("portkit_register_u16_v1")
+pub fn narrow_u16(value: u64) -> u64 { value % 65536 }
+@export("portkit_register_u32_v1")
+pub fn narrow_u32(value: u64) -> u64 { value % 4294967296 }
+@export("portkit_register_u64_v1")
+pub fn narrow_u64(value: u64) -> u64 { value }
