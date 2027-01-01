@@ -5,12 +5,12 @@ from __future__ import annotations
 import argparse, ctypes, hashlib, json, os, platform, re, shutil, subprocess, tarfile, tempfile, zipfile
 from pathlib import Path, PurePosixPath
 PIN = {
- "version": "0.0.28",
- "url": "https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz",
- "archive_sha256": "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b",
- "archive_size": 149681457,
- "compiler_sha256": "988ce52183d0709b86602a9cc49d8a83282b25a636c196c384806868568cba10",
- "version_stdout": "blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)"
+ "version": "0.0.30",
+ "url": "https://github.com/anomalyco/blood/releases/download/v0.0.30/blood-0.0.30-linux-x86_64.tar.gz",
+ "archive_sha256": "634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab",
+ "archive_size": 136224757,
+ "compiler_sha256": "40aa10632fa7fbcbbbd40fef9c830db6f9e4e7b67546ec5d76a7f82db5a077d4",
+ "version_stdout": "blood 0.0.30 (#b47e811c, store vintage #0a10e4f8)"
 }
 def digest(path:Path)->str:
  h=hashlib.sha256()
