@@ -1,0 +1,50 @@
+name: arm64-portkit Blood 0.0.30 native Linux x86_64 scalar ABI
+on:
+  push:
+    branches: ['experiment/blood-0.0.30-linux-x64']
+    paths: ['blood/linuxx64030/**', '.github/workflows/blood-030-scalar-linux-x64.yml']
+permissions:
+  contents: read
+concurrency:
+  group: portkit-blood-030-linux-x64-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-x64:
+    if: github.repository == 'JukeNews/arm64-portkit' && github.event_name == 'push' && github.ref == 'refs/heads/experiment/blood-0.0.30-linux-x64'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout: |
+            /LICENSE
+            /blood/LICENSE
+            /blood/abi.blood
+            /blood/main.blood
+            /blood/package.blood
+            /blood/tests.blood
+            /blood/ci_release.py
+            /blood/portkit_consumer.cpp
+            /modules/02_arm64_recomp_rt/include/abi_mask.hpp
+            /blood/linuxx64030/
+          sparse-checkout-cone-mode: false
+      - name: Verify official compiler and native synthetic scalar ABI
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 'a70caee847da4e29f7d0c71c65ee1a46e9c99d07'
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          export BLOOD_CC="$(command -v clang-18)"
+          "$BLOOD_CC" --version
+          "$BLOOD_CC" -dumpmachine | grep -E '^x86_64'
+          command -v ld.lld-18
+          command -v c++
+          work="$(mktemp -d "$RUNNER_TEMP/portkit-linuxx64030.XXXXXX")"
+          archive="$work/blood-linux-x64.tar.gz"
+          curl --fail --location --proto '=https' --tlsv1.2 --retry 2 'https://github.com/anomalyco/blood/releases/download/v0.0.30/blood-0.0.30-linux-x86_64.tar.gz' -o "$archive"
+          printf '%s  %s\n' 634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab "$archive" | sha256sum -c -
+          python3 -B blood/linuxx64030/run.py "$archive" "$work"
